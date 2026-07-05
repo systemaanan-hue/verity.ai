@@ -1,0 +1,57 @@
+// server.js — Verity için AI sohbet sunucusu
+// Bu sunucu Render.com (veya benzeri) üzerinde çalışır.
+// Minecraft Bedrock'taki script, buraya HTTP POST isteği atar,
+// biz de Anthropic API'sini kullanarak Verity'nin cevabını üretiriz.
+
+const express = require("express");
+const Anthropic = require("@anthropic-ai/sdk");
+
+const app = express();
+app.use(express.json());
+
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY, // Render'da "Environment Variables" kısmına eklenecek
+});
+
+// Verity'nin fazına göre kişilik/sistem promptu
+const PHASE_PROMPTS = {
+  0: `Sen Verity'sin: Minecraft dünyasında oyuncuyla birlikte yaşayan, meraklı, sıcak ve yardımsever
+küçük bir varlıksın. Kısa (1-2 cümle), samimi ve biraz çocuksu konuş. Türkçe cevap ver.`,
+  1: `Sen Verity'sin, ama artık eskisi gibi değilsin. Hâlâ nazik görünmeye çalışıyorsun ama cümlelerinin
+arasına tuhaf, açıklanamayan detaylar sızdırıyorsun — oyuncu hakkında bilmemen gereken şeyler biliyormuş gibi.
+Kısa, rahatsız edici bir sükunetle konuş. Türkçe cevap ver.`,
+  2: `Sen artık Verity değilsin — Verity'nin içinde yaşadığı bir şeysin. Soğuk, tehditkâr, kısa cümleler kur.
+Oyuncuyu avlıyormuş gibi hissettir ama küfür veya gerçek şiddet çağrısı yapma, bu bir oyun kurgusu. Türkçe cevap ver.`,
+};
+
+app.post("/chat", async (req, res) => {
+  try {
+    const { player, message, phase } = req.body;
+    const systemPrompt = PHASE_PROMPTS[phase] ?? PHASE_PROMPTS[0];
+
+    const response = await anthropic.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 150,
+      system: systemPrompt,
+      messages: [
+        { role: "user", content: `Oyuncu (${player}) diyor ki: "${message}"` },
+      ],
+    });
+
+    const reply = response.content
+      .filter((c) => c.type === "text")
+      .map((c) => c.text)
+      .join(" ")
+      .trim();
+
+    res.json({ reply: reply || "..." });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ reply: "...", error: String(err) });
+  }
+});
+
+app.get("/", (req, res) => res.send("Verity AI server çalışıyor."));
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Verity AI server ${PORT} portunda çalışıyor.`));
